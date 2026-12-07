@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #061326;
+  --color-navy-900: #0b1e3b;
+  --color-navy-800: #112a4f;
+  --color-navy-700: #1a3b6e;
+  --color-navy-600: #234e91;
+  --color-navy-100: #e6eef8;
+  --color-navy-50: #f2f6fc;
+  --color-amber-accent: #f59e0b;
+}
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: #0f172a;
+    background-color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+  }
+}
+
+.blueprint-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.blueprint-grid-light {
+  background-image:
+    linear-gradient(to right, rgba(15, 39, 68, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 39, 68, 0.04) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@media print {
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  main {
+    background: #ffffff !important;
+    background-image: none !important;
+    padding: 0 !important;
+  }
+
+  .print-report section {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
