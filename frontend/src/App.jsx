@@ -1,23 +1,34 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import AiChatPanel from './components/AiChatPanel';
 import DeleteConfirmModal from './components/DeleteConfirmModal';
 import Header from './components/Header';
-import ProjectForm from './components/ProjectForm';
+import ProjectModalDrawer from './components/ProjectModalDrawer';
 import Sidebar from './components/Sidebar';
-import AiAssistantView from './components/views/AiAssistantView';
-import CostEstimationView from './components/views/CostEstimationView';
+import { DashboardSkeleton } from './components/ui/AnimatedPrimitives';
 import OverviewView from './components/views/OverviewView';
-import ReportsView from './components/views/ReportsView';
-import ResourcePlanningView from './components/views/ResourcePlanningView';
-import ScheduleView from './components/views/ScheduleView';
+import { useToast } from './context/toastContextValue';
 import { PROJECT_STATUSES } from './data/indianRates';
+import { checkBackendHealth, sendChatMessage } from './services/chatApi';
 import {
   createProject,
   deleteProject,
   fetchProjects,
   updateProject,
 } from './services/projectsApi';
+import { buildProjectContextPayload } from './utils/chatContext';
 
-export default function App() {
+const LazyIntroPage = lazy(() => import('./components/intro/IntroPage'));
+const CostEstimationView = lazy(() => import('./components/views/CostEstimationView'));
+const ResourcePlanningView = lazy(() => import('./components/views/ResourcePlanningView'));
+const ScheduleView = lazy(() => import('./components/views/ScheduleView'));
+const AiAssistantView = lazy(() => import('./components/views/AiAssistantView'));
+const ReportsView = lazy(() => import('./components/views/ReportsView'));
+
+function DashboardWorkspace({ onGoHome, openCreateOnMount = false }) {
+  const { showToast } = useToast();
+
   const [activeTab, setActiveTab] = useState('overview');
   const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState(null);
@@ -25,12 +36,44 @@ export default function App() {
 
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
   const [projectsError, setProjectsError] = useState('');
-  const [actionError, setActionError] = useState('');
 
+  // Create / Edit / Delete modals
+  const [projectDrawerOpen, setProjectDrawerOpen] = useState(openCreateOnMount);
+  const [editingProject, setEditingProject] = useState(null);
   const [deletingProject, setDeletingProject] = useState(null);
 
+  // Backend health state for navbar indicator + AI panel
+  const [backendHealth, setBackendHealth] = useState({
+    checked: false,
+    reachable: false,
+    groq_configured: false,
+    database_ready: false,
+    model: null,
+  });
+
+  // Shared AI chat state across Side Drawer and AI Assistant View
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput, setChatInput] = useState('');
+  const [isChatLoading, setIsChatLoading] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const messageIdRef = useRef(0);
+
   useEffect(() => {
-    document.title = 'BuildWise – Generative AI-Powered Construction Planning Platform';
+    let active = true;
+    const syncHealth = () => {
+      checkBackendHealth().then((status) => {
+        if (active) {
+          setBackendHealth({ checked: true, ...status });
+        }
+      });
+    };
+    syncHealth();
+    const interval = setInterval(syncHealth, 30000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
   const loadProjects = useCallback(async () => {
@@ -73,7 +116,6 @@ export default function App() {
       .finally(() => {
         if (active) setIsLoadingProjects(false);
       });
-
     return () => {
       active = false;
     };
@@ -84,32 +126,45 @@ export default function App() {
     projects[0] ||
     null;
 
-  const handleCreateProject = async (formValues) => {
-    setActionError('');
-    const created = await createProject({
-      ...formValues,
-      status: 'Active',
-      progress: 10,
-    });
+  const openCreateModal = () => {
+    setEditingProject(null);
+    setProjectDrawerOpen(true);
+  };
+
+  const openEditModal = (project) => {
+    setEditingProject(project);
+    setProjectDrawerOpen(true);
+  };
+
+  const handleSaveProject = async (formValues, editId) => {
+    if (editId) {
+      const updated = await updateProject(editId, formValues);
+      setProjects((prev) =>
+        prev.map((project) => (Number(project.id) === Number(editId) ? updated : project))
+      );
+      setSelectedProjectId(updated.id);
+      showToast({
+        title: 'Project updated',
+        description: `${updated.name} saved to SQLite3.`,
+        variant: 'success',
+      });
+      return updated;
+    }
+
+    const created = await createProject(formValues);
     const refreshed = await fetchProjects();
     setProjects(refreshed);
     setSelectedProjectId(created.id);
+    showToast({
+      title: 'Project created',
+      description: `${created.name} added to your portfolio.`,
+      variant: 'success',
+    });
     return created;
   };
 
-  const handleUpdateProject = async (projectId, updatedFields) => {
-    setActionError('');
-    const updated = await updateProject(projectId, updatedFields);
-    setProjects((prev) =>
-      prev.map((project) =>
-        Number(project.id) === Number(projectId) ? updated : project
-      )
-    );
-    return updated;
-  };
-
   const handleDeleteProject = async (projectId) => {
-    setActionError('');
+    const target = projects.find((p) => Number(p.id) === Number(projectId));
     await deleteProject(projectId);
     const refreshed = await fetchProjects();
     setProjects(refreshed);
@@ -118,6 +173,11 @@ export default function App() {
         return refreshed[0]?.id ?? null;
       }
       return prevId;
+    });
+    showToast({
+      title: 'Project deleted',
+      description: target ? `${target.name} removed permanently.` : 'Project deleted.',
+      variant: 'info',
     });
   };
 
@@ -136,12 +196,24 @@ export default function App() {
       nextStatus === 'Completed' ? 100 : nextStatus === 'Planning' ? 15 : 55;
 
     try {
-      await handleUpdateProject(projectId, {
+      const updated = await updateProject(projectId, {
         status: nextStatus,
         progress: nextProgress,
       });
+      setProjects((prev) =>
+        prev.map((p) => (Number(p.id) === Number(projectId) ? updated : p))
+      );
+      showToast({
+        title: `Status set to ${nextStatus}`,
+        description: `${target.name} (${nextProgress}% progress)`,
+        variant: 'info',
+      });
     } catch (err) {
-      setActionError(err?.message || 'Failed to update project status.');
+      showToast({
+        title: 'Status update failed',
+        description: err?.message || 'Unable to update project status.',
+        variant: 'error',
+      });
     }
   };
 
@@ -150,25 +222,115 @@ export default function App() {
       nextProgress === 100 ? 'Completed' : nextProgress <= 20 ? 'Planning' : 'Active';
 
     try {
-      await handleUpdateProject(projectId, {
+      const updated = await updateProject(projectId, {
         progress: nextProgress,
         status: nextStatus,
       });
+      setProjects((prev) =>
+        prev.map((p) => (Number(p.id) === Number(projectId) ? updated : p))
+      );
+      showToast({
+        title: 'Schedule progress saved',
+        description: `${updated.name} updated to ${nextProgress}% (${nextStatus}).`,
+        variant: 'success',
+      });
     } catch (err) {
-      setActionError(err?.message || 'Failed to save schedule progress.');
+      showToast({
+        title: 'Progress update failed',
+        description: err?.message || 'Failed to save schedule progress.',
+        variant: 'error',
+      });
     }
+  };
+
+  const handleSendChat = async (overrideText) => {
+    const text = (typeof overrideText === 'string' ? overrideText : chatInput).trim();
+    if (!text || isChatLoading) return;
+
+    const historyPayload = chatMessages.slice(-30).map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+    }));
+
+    messageIdRef.current += 1;
+    const userMsg = {
+      id: `user-${messageIdRef.current}`,
+      role: 'user',
+      content: text,
+      timestamp: new Date().toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    };
+
+    setChatMessages((prev) => [...prev, userMsg]);
+    if (typeof overrideText !== 'string') {
+      setChatInput('');
+    }
+    setChatError('');
+    setIsChatLoading(true);
+
+    try {
+      const result = await sendChatMessage({
+        message: text,
+        history: historyPayload,
+        projectContext: buildProjectContextPayload(selectedProject),
+      });
+
+      messageIdRef.current += 1;
+      const aiMsg = {
+        id: `ai-${messageIdRef.current}`,
+        role: 'assistant',
+        content: result.reply,
+        model: result.model,
+        timestamp: new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      };
+
+      setChatMessages((prev) => [...prev, aiMsg]);
+      setBackendHealth((prev) => ({
+        ...prev,
+        checked: true,
+        reachable: true,
+        groq_configured: true,
+        model: result.model || prev.model,
+      }));
+    } catch (err) {
+      const friendlyMsg = err?.message || 'Failed to get a response from BuildWise AI.';
+      setChatError(friendlyMsg);
+      showToast({
+        title: 'AI Assistant Error',
+        description: friendlyMsg,
+        variant: 'error',
+      });
+    } finally {
+      setIsChatLoading(false);
+    }
+  };
+
+  const handleClearChat = () => {
+    setChatMessages([]);
+    setChatError('');
+    setChatInput('');
+  };
+
+  const chatProps = {
+    messages: chatMessages,
+    inputValue: chatInput,
+    onInputChange: setChatInput,
+    onSend: handleSendChat,
+    onClearChat: handleClearChat,
+    isLoading: isChatLoading,
+    errorMessage: chatError,
+    onDismissError: () => setChatError(''),
+    backendHealth,
   };
 
   const renderContent = () => {
     if (isLoadingProjects && projects.length === 0) {
-      return (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-3 border-slate-200 border-t-[#0b1e3b]" />
-          <p className="mt-4 text-sm font-semibold text-[#0b1e3b]">
-            Loading saved projects from SQLite3...
-          </p>
-        </div>
-      );
+      return <DashboardSkeleton />;
     }
 
     switch (activeTab) {
@@ -177,59 +339,66 @@ export default function App() {
           <OverviewView
             projects={projects}
             selectedProjectId={selectedProject?.id}
-            onNavigate={setActiveTab}
+            onCreateProject={openCreateModal}
             onInspectProject={handleInspectProject}
+            onEditProject={openEditModal}
             onCycleStatus={handleCycleStatus}
             onDeleteProject={setDeletingProject}
           />
         );
-      case 'new-project':
-        return (
-          <ProjectForm
-            onCreateProject={handleCreateProject}
-            onCancel={() => setActiveTab('overview')}
-          />
-        );
       case 'cost-estimation':
         return (
-          <CostEstimationView
-            projects={projects}
-            selectedProject={selectedProject}
-            onSelectProject={setSelectedProjectId}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <CostEstimationView
+              projects={projects}
+              selectedProject={selectedProject}
+              onSelectProject={setSelectedProjectId}
+              onEditProject={openEditModal}
+              onDeleteProject={setDeletingProject}
+            />
+          </Suspense>
         );
       case 'resource-planning':
         return (
-          <ResourcePlanningView
-            projects={projects}
-            selectedProject={selectedProject}
-            onSelectProject={setSelectedProjectId}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <ResourcePlanningView
+              projects={projects}
+              selectedProject={selectedProject}
+              onSelectProject={setSelectedProjectId}
+            />
+          </Suspense>
         );
       case 'construction-schedule':
         return (
-          <ScheduleView
-            projects={projects}
-            selectedProject={selectedProject}
-            onSelectProject={setSelectedProjectId}
-            onUpdateProgress={handleUpdateProgress}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <ScheduleView
+              projects={projects}
+              selectedProject={selectedProject}
+              onSelectProject={setSelectedProjectId}
+              onUpdateProgress={handleUpdateProgress}
+            />
+          </Suspense>
         );
       case 'ai-assistant':
         return (
-          <AiAssistantView
-            projects={projects}
-            selectedProject={selectedProject}
-            onSelectProject={setSelectedProjectId}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <AiAssistantView
+              projects={projects}
+              selectedProject={selectedProject}
+              onSelectProject={setSelectedProjectId}
+              chatProps={chatProps}
+            />
+          </Suspense>
         );
       case 'reports':
         return (
-          <ReportsView
-            projects={projects}
-            selectedProject={selectedProject}
-            onSelectProject={setSelectedProjectId}
-          />
+          <Suspense fallback={<DashboardSkeleton />}>
+            <ReportsView
+              projects={projects}
+              selectedProject={selectedProject}
+              onSelectProject={setSelectedProjectId}
+            />
+          </Suspense>
         );
       default:
         return null;
@@ -237,10 +406,12 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+    <div className="flex min-h-screen">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
+        onGoHome={onGoHome}
+        onOpenCreateModal={openCreateModal}
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
         projectCount={projects.length}
@@ -250,61 +421,144 @@ export default function App() {
         <Header
           activeTab={activeTab}
           onOpenMenu={() => setMobileMenuOpen(true)}
+          onGoHome={onGoHome}
           projects={projects}
           selectedProjectId={selectedProject?.id ?? ''}
           onSelectProject={setSelectedProjectId}
-          onNewProjectClick={() => setActiveTab('new-project')}
+          onNewProjectClick={openCreateModal}
+          onToggleChatDrawer={() => setChatDrawerOpen((prev) => !prev)}
+          backendHealth={backendHealth}
         />
 
-        <main className="blueprint-grid-light flex-1 p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto max-w-7xl space-y-4">
+        <main className="blueprint-grid-subtle flex-1 p-4 sm:p-6 lg:p-8">
+          <div className="mx-auto max-w-7xl space-y-5">
             {projectsError && (
               <div
                 role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-3.5 text-xs text-rose-900 sm:text-sm"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-5 py-3.5 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200 sm:text-sm"
               >
                 <div>
-                  <strong className="font-semibold">Database Connection Error: </strong>
+                  <strong className="font-semibold">Backend Connection Error: </strong>
                   <span>{projectsError}</span>
                 </div>
                 <button
                   type="button"
                   onClick={loadProjects}
-                  className="rounded-xl bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
+                  className="rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500"
                 >
                   Retry Connection
                 </button>
               </div>
             )}
 
-            {actionError && (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-950"
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18 }}
               >
-                <span>{actionError}</span>
-                <button
-                  type="button"
-                  onClick={() => setActionError('')}
-                  className="font-semibold underline"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            {renderContent()}
+                {renderContent()}
+              </motion.div>
+            </AnimatePresence>
           </div>
         </main>
       </div>
 
-      {deletingProject && (
-        <DeleteConfirmModal
-          project={deletingProject}
-          onConfirm={handleDeleteProject}
-          onCancel={() => setDeletingProject(null)}
-        />
-      )}
+      {/* Create / Edit Project Slide-over Drawer */}
+      <ProjectModalDrawer
+        key={`${projectDrawerOpen ? 'open' : 'closed'}-${editingProject?.id ?? 'new'}`}
+        isOpen={projectDrawerOpen}
+        editingProject={editingProject}
+        onClose={() => {
+          setProjectDrawerOpen(false);
+          setEditingProject(null);
+        }}
+        onSaveProject={handleSaveProject}
+      />
+
+      {/* Delete Confirmation Dialog */}
+      <DeleteConfirmModal
+        project={deletingProject}
+        onConfirm={handleDeleteProject}
+        onCancel={() => setDeletingProject(null)}
+      />
+
+      {/* Side AI Chat Drawer */}
+      <AnimatePresence>
+        {chatDrawerOpen && (
+          <div className="no-print fixed inset-0 z-50 flex justify-end">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setChatDrawerOpen(false)}
+              className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            />
+            <motion.aside
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+              aria-label="AI Assistant Panel"
+              className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[#e4e1d8] bg-white shadow-2xl dark:border-white/10 dark:bg-[#111621]"
+            >
+              <AiChatPanel
+                {...chatProps}
+                selectedProject={selectedProject}
+                onCloseDrawer={() => setChatDrawerOpen(false)}
+                compact
+              />
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
+  );
+}
+
+function DashboardRouteWrapper() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const openCreate = Boolean(location.state?.openCreate);
+
+  return (
+    <DashboardWorkspace
+      onGoHome={() => navigate('/')}
+      openCreateOnMount={openCreate}
+    />
+  );
+}
+
+export default function App() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    document.title = 'BuildWise – Construction Planning & Cost Intelligence';
+  }, []);
+
+  return (
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <Suspense
+            fallback={
+              <div className="flex min-h-screen items-center justify-center bg-[#f6f5f0] text-sm font-semibold text-[#141923]">
+                Loading BuildWise Studio...
+              </div>
+            }
+          >
+            <LazyIntroPage
+              onEnterDashboard={() => navigate('/dashboard')}
+              onNewProject={() => navigate('/dashboard', { state: { openCreate: true } })}
+            />
+          </Suspense>
+        }
+      />
+      <Route path="/dashboard" element={<DashboardRouteWrapper />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

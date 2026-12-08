@@ -1,19 +1,14 @@
-import { formatCurrency, formatNumber } from '../../utils/calculations';
-import {
-  ActivityIcon,
-  BuildingIcon,
-  CheckCircleIcon,
-  CostIcon,
-} from '../Icons';
+import { Activity, Building2, CheckCircle2, IndianRupee } from 'lucide-react';
+import { formatNumber } from '../../utils/calculations';
 import RecentProjects from '../RecentProjects';
 import StatCard from '../StatCard';
-import WelcomeBanner from '../WelcomeBanner';
 
 export default function OverviewView({
   projects,
   selectedProjectId,
-  onNavigate,
+  onCreateProject,
   onInspectProject,
+  onEditProject,
   onCycleStatus,
   onDeleteProject,
 }) {
@@ -25,41 +20,43 @@ export default function OverviewView({
 
   return (
     <div className="space-y-6">
-      <WelcomeBanner onNavigate={onNavigate} />
-
-      <section aria-label="Dashboard Statistics">
+      <section aria-label="Dashboard KPIs">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             title="Total Projects"
-            value={totalProjects}
+            rawValue={totalProjects}
+            format="number"
             subtitle={`${formatNumber(totalArea)} total sq. ft.`}
-            icon={BuildingIcon}
-            accent="navy"
+            icon={Building2}
+            accent="teal"
             badge="Portfolio"
           />
           <StatCard
-            title="Estimated Budget"
-            value={formatCurrency(totalBudget)}
-            subtitle="Combined available budgets"
-            icon={CostIcon}
+            title="Total Budget"
+            rawValue={totalBudget}
+            format="currency"
+            subtitle="Combined INR allocation"
+            icon={IndianRupee}
             accent="amber"
             badge="INR"
           />
           <StatCard
-            title="Active Projects"
-            value={activeProjects}
-            subtitle="Currently under construction"
-            icon={ActivityIcon}
+            title="Active Builds"
+            rawValue={activeProjects}
+            format="number"
+            subtitle="Currently in execution"
+            icon={Activity}
             accent="sky"
-            badge="In Field"
+            badge="Active"
           />
           <StatCard
-            title="Completed Projects"
-            value={completedProjects}
+            title="Completed"
+            rawValue={completedProjects}
+            format="number"
             subtitle="Handed over & verified"
-            icon={CheckCircleIcon}
+            icon={CheckCircle2}
             accent="emerald"
-            badge="100% Done"
+            badge="Done"
           />
         </div>
       </section>
@@ -68,8 +65,10 @@ export default function OverviewView({
         projects={projects}
         selectedProjectId={selectedProjectId}
         onInspectProject={onInspectProject}
+        onEditProject={onEditProject}
         onCycleStatus={onCycleStatus}
         onDeleteProject={onDeleteProject}
+        onCreateProject={onCreateProject}
       />
     </div>
   );

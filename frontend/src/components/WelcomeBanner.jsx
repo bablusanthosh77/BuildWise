@@ -1,53 +1,50 @@
-import { AiSparkIcon, BuildWiseLogo, NewProjectIcon } from './Icons';
+import { Bot, Layers, Plus } from 'lucide-react';
 
-export default function WelcomeBanner({ onNavigate }) {
+export default function WelcomeBanner({ onCreateProject, onOpenAi }) {
   return (
-    <section className="blueprint-grid relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#061326] via-[#0b1e3b] to-[#1a3b6e] p-6 text-white shadow-lg sm:p-8">
-      <div className="pointer-events-none absolute -top-16 -right-16 h-64 w-64 rounded-full bg-amber-400/10 blur-2xl" />
-      <div className="pointer-events-none absolute -bottom-20 left-1/3 h-56 w-56 rounded-full bg-sky-400/10 blur-2xl" />
+    <section className="blueprint-grid relative overflow-hidden rounded-2xl border border-teal-500/20 bg-gradient-to-br from-[#071122] via-[#0c1b36] to-[#0b2538] p-6 text-white shadow-xl sm:p-8">
+      <div className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full bg-amber-400/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 left-1/3 h-60 w-60 rounded-full bg-teal-400/15 blur-3xl" />
 
       <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
         <div className="max-w-2xl space-y-3">
-          <div className="inline-flex items-center gap-3 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-xs">
-            <BuildWiseLogo className="h-8 w-8" light />
-            <div className="leading-tight">
-              <span className="text-base font-bold tracking-tight text-white">
-                Build<span className="text-amber-400">Wise</span>
-              </span>
-              <span className="ml-2 hidden rounded-md bg-amber-400/20 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-amber-200 uppercase sm:inline-block">
-                v1.0 Studio
-              </span>
-            </div>
+          <div className="inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 backdrop-blur-md">
+            <Layers className="h-4 w-4 text-amber-400" />
+            <span className="font-display text-xs font-bold tracking-wide text-white">
+              Build<span className="text-amber-400">Wise</span> Workspace
+            </span>
+            <span className="rounded-full bg-teal-400/20 px-2 py-0.5 text-[10px] font-bold tracking-wider text-teal-200 uppercase">
+              INR Ready
+            </span>
           </div>
 
-          <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            BuildWise – Generative AI-Powered Construction Planning Platform
+          <h2 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            Generative AI Construction Planning &amp; Cost Intelligence
           </h2>
 
-          <p className="text-sm leading-relaxed text-sky-100/85 sm:text-base">
-            Plan commercial towers, residential developments, and infrastructure builds with unified
-            cost estimation, workforce &amp; equipment allocation, and milestone scheduling in one
-            streamlined workspace.
+          <p className="text-sm leading-relaxed text-slate-300 sm:text-base">
+            Model multi-storey Indian developments, track live budget status against INR limits,
+            simulate phase timelines, and consult your Groq AI engineer on every project.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 lg:shrink-0">
           <button
             type="button"
-            onClick={() => onNavigate('new-project')}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-semibold text-[#0b1e3b] shadow-sm transition hover:bg-amber-300"
+            onClick={onCreateProject}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:-translate-y-0.5 hover:bg-amber-300"
           >
-            <NewProjectIcon className="h-4.5 w-4.5" />
-            <span>Launch Project</span>
+            <Plus className="h-4 w-4" />
+            <span>Create Project</span>
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigate('ai-assistant')}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
+            onClick={onOpenAi}
+            className="inline-flex items-center gap-2 rounded-xl border border-teal-400/35 bg-teal-500/15 px-4 py-2.5 text-sm font-semibold text-teal-200 backdrop-blur-md transition hover:bg-teal-500/25"
           >
-            <AiSparkIcon className="h-4.5 w-4.5 text-amber-300" />
-            <span>AI Assistant</span>
+            <Bot className="h-4 w-4 text-teal-300" />
+            <span>Ask AI Assistant</span>
           </button>
         </div>
       </div>
